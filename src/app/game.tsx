@@ -8,13 +8,27 @@ interface Vec2 {
   y: number;
 }
 
+type WeaponType =
+  | "iron_sword"
+  | "flame_bow"
+  | "trident"
+  | "crossbow"
+  | "blaze_rod"
+  | "dragon_breath";
+
 interface Bullet extends Vec2 {
   w: number;
   h: number;
   speed: number;
+  speedX?: number;
   damage: number;
   isEnemy?: boolean;
   color: string;
+  weapon?: WeaponType;
+  piercing?: boolean;
+  homing?: boolean;
+  trail?: boolean;
+  aoe?: boolean;
 }
 
 interface Particle extends Vec2 {
@@ -27,7 +41,17 @@ interface Particle extends Vec2 {
 }
 
 interface PowerUp extends Vec2 {
-  type: "diamond" | "golden_apple" | "tnt" | "ender_pearl";
+  type:
+    | "diamond"
+    | "golden_apple"
+    | "tnt"
+    | "ender_pearl"
+    | "iron_sword"
+    | "flame_bow"
+    | "trident"
+    | "crossbow"
+    | "blaze_rod"
+    | "dragon_breath";
   w: number;
   h: number;
   speed: number;
@@ -39,7 +63,13 @@ interface Star extends Vec2 {
   brightness: number;
 }
 
-type EnemyType = "zombie" | "skeleton" | "creeper" | "enderman" | "ghast" | "wither";
+type EnemyType =
+  | "zombie"
+  | "skeleton"
+  | "creeper"
+  | "enderman"
+  | "ghast"
+  | "wither";
 
 interface Enemy extends Vec2 {
   w: number;
@@ -64,6 +94,8 @@ interface Player extends Vec2 {
   bulletDamage: number;
   shield: number;
   shieldMax: number;
+  weapon: WeaponType;
+  weaponTimer: number;
 }
 
 interface GameState {
@@ -83,12 +115,74 @@ interface GameState {
   comboTimer: number;
   highScore: number;
   bossWarning: number;
+  weaponPopup: string;
+  weaponPopupTimer: number;
 }
 
+// ─── WEAPON DEFINITIONS ─────────────────────────────────────
+const WEAPON_INFO: Record<
+  WeaponType,
+  {
+    name: string;
+    desc: string;
+    color: string;
+    shootRate: number;
+    damage: number;
+    duration: number; // seconds, 0 = permanent until replaced
+  }
+> = {
+  iron_sword: {
+    name: "Iron Sword",
+    desc: "Default blaster",
+    color: "#bbccdd",
+    shootRate: 200,
+    damage: 1,
+    duration: 0,
+  },
+  flame_bow: {
+    name: "Flame Bow",
+    desc: "Rapid fire arrows",
+    color: "#ff8844",
+    shootRate: 100,
+    damage: 1,
+    duration: 12,
+  },
+  trident: {
+    name: "Trident",
+    desc: "Piercing triple shot",
+    color: "#44dddd",
+    shootRate: 300,
+    damage: 2,
+    duration: 10,
+  },
+  crossbow: {
+    name: "Crossbow",
+    desc: "Spread shot",
+    color: "#aa8866",
+    shootRate: 350,
+    damage: 1,
+    duration: 12,
+  },
+  blaze_rod: {
+    name: "Blaze Rod",
+    desc: "Homing fireballs",
+    color: "#ffaa22",
+    shootRate: 400,
+    damage: 3,
+    duration: 8,
+  },
+  dragon_breath: {
+    name: "Dragon Breath",
+    desc: "AOE explosions",
+    color: "#cc44ff",
+    shootRate: 500,
+    damage: 2,
+    duration: 8,
+  },
+};
+
 // ─── PIXEL ART DRAWING ──────────────────────────────────────
-// Each sprite is a grid of color codes. '.' = transparent
 const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
-  // Player ship - a Minecraft-style diamond/iron spaceship
   player: {
     w: 16,
     h: 16,
@@ -111,7 +205,6 @@ const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
       ".7........7.....",
     ],
   },
-  // Zombie - green blocky face
   zombie: {
     w: 12,
     h: 12,
@@ -130,7 +223,6 @@ const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
       "...GGGGGG...",
     ],
   },
-  // Skeleton - white/grey face with dark eyes
   skeleton: {
     w: 12,
     h: 12,
@@ -149,7 +241,6 @@ const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
       "...WWWWWW...",
     ],
   },
-  // Creeper - iconic green face
   creeper: {
     w: 12,
     h: 12,
@@ -168,7 +259,6 @@ const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
       "...gggggg...",
     ],
   },
-  // Enderman - tall dark purple
   enderman: {
     w: 10,
     h: 16,
@@ -191,7 +281,6 @@ const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
       "PP......PP",
     ],
   },
-  // Ghast - large white floating enemy
   ghast: {
     w: 16,
     h: 16,
@@ -214,7 +303,6 @@ const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
       "................",
     ],
   },
-  // Wither - boss, 3 heads
   wither: {
     w: 16,
     h: 14,
@@ -235,7 +323,6 @@ const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
       "...DDDDDDDDD....",
     ],
   },
-  // Diamond power-up
   diamond: {
     w: 10,
     h: 10,
@@ -252,7 +339,6 @@ const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
       "..........",
     ],
   },
-  // Golden Apple
   golden_apple: {
     w: 10,
     h: 10,
@@ -269,7 +355,6 @@ const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
       "..........",
     ],
   },
-  // TNT
   tnt: {
     w: 10,
     h: 10,
@@ -286,7 +371,6 @@ const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
       "..........",
     ],
   },
-  // Ender Pearl
   ender_pearl: {
     w: 10,
     h: 10,
@@ -303,39 +387,111 @@ const SPRITES: Record<string, { w: number; h: number; pixels: string[] }> = {
       "..........",
     ],
   },
+  // ─── WEAPON DROP SPRITES ──────────────────────────────────
+  flame_bow: {
+    w: 10,
+    h: 10,
+    pixels: [
+      "..........",
+      "..RR.....r",
+      ".RrrR...r.",
+      ".RrrR..r..",
+      "..Rr..r...",
+      "...Rrr....",
+      "...rRrR...",
+      "..r..RrrR.",
+      ".r...RrrR.",
+      "r.....RR..",
+    ],
+  },
+  trident: {
+    w: 10,
+    h: 10,
+    pixels: [
+      ".C..CC..C.",
+      ".Cc.CC.cC.",
+      "..CcCCcC..",
+      "...CCCC...",
+      "....CC....",
+      "....cc....",
+      "....cc....",
+      "....cc....",
+      "....cc....",
+      "....CC....",
+    ],
+  },
+  crossbow: {
+    w: 10,
+    h: 10,
+    pixels: [
+      "..........",
+      "dd......dd",
+      ".dd....dd.",
+      "..dddddd..",
+      "...dWWd...",
+      "...dWWd...",
+      "..dddddd..",
+      "....dd....",
+      "....dd....",
+      "....dd....",
+    ],
+  },
+  blaze_rod: {
+    w: 10,
+    h: 10,
+    pixels: [
+      "....YY....",
+      "...YyyY...",
+      "...YyyY...",
+      "..RYyyYR..",
+      ".R.YyyY.R.",
+      "...YyyY...",
+      "..RYyyYR..",
+      ".R.YyyY.R.",
+      "...YyyY...",
+      "....YY....",
+    ],
+  },
+  dragon_breath: {
+    w: 10,
+    h: 10,
+    pixels: [
+      "...PPPP...",
+      "..PEppEP..",
+      ".PEEppEEP.",
+      "PEEEppEEEP",
+      "PEEppppEEP",
+      "PEEppppEEP",
+      "PEEEppEEEP",
+      ".PEEppEEP.",
+      "..PEppEP..",
+      "...PPPP...",
+    ],
+  },
 };
 
-// Color palette mapping single chars to hex
+// Color palette
 const COLOR_MAP: Record<string, string> = {
-  // Greens
   G: "#4a7a2e",
   g: "#6aaa3e",
-  // Whites/Greys
   W: "#cccccc",
   w: "#eeeeee",
-  // Darks
   D: "#222222",
   d: "#444444",
-  // Reds
   R: "#cc3333",
   r: "#ee5555",
-  // Blues/Cyan (diamond)
   C: "#22cccc",
   c: "#44eeee",
-  // Yellows (golden apple)
   Y: "#ccaa22",
   y: "#eecc44",
-  // Purples (enderman / ender pearl)
   P: "#5522aa",
   p: "#7744cc",
   E: "#cc44ff",
-  // Iron/Steel (player ship)
   7: "#777799",
   8: "#99aabb",
   f: "#bbccdd",
   F: "#ddeeff",
   A: "#4488ff",
-  // Black (wither eyes)
   B: "#000000",
 };
 
@@ -348,7 +504,6 @@ function drawSprite(
 ) {
   const sprite = SPRITES[name];
   if (!sprite) return;
-
   const pixelSize = scale;
   for (let row = 0; row < sprite.pixels.length; row++) {
     const line = sprite.pixels[row];
@@ -371,28 +526,74 @@ function drawSprite(
 // ─── AUDIO ───────────────────────────────────────────────────
 class SoundEngine {
   private ctx: AudioContext | null = null;
-
   private getCtx(): AudioContext {
-    if (!this.ctx) {
-      this.ctx = new AudioContext();
-    }
+    if (!this.ctx) this.ctx = new AudioContext();
     return this.ctx;
   }
 
-  shoot() {
+  shoot(weapon?: WeaponType) {
     try {
       const ctx = this.getCtx();
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.type = "square";
-      osc.frequency.setValueAtTime(880, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.1);
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
-      osc.start(ctx.currentTime);
-      osc.stop(ctx.currentTime + 0.1);
+
+      switch (weapon) {
+        case "flame_bow":
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(1200, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(400, ctx.currentTime + 0.05);
+          gain.gain.setValueAtTime(0.05, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
+          osc.start(ctx.currentTime);
+          osc.stop(ctx.currentTime + 0.05);
+          break;
+        case "trident":
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(600, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.12);
+          gain.gain.setValueAtTime(0.07, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+          osc.start(ctx.currentTime);
+          osc.stop(ctx.currentTime + 0.12);
+          break;
+        case "crossbow":
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(300, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(150, ctx.currentTime + 0.08);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+          osc.start(ctx.currentTime);
+          osc.stop(ctx.currentTime + 0.08);
+          break;
+        case "blaze_rod":
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(200, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(600, ctx.currentTime + 0.15);
+          gain.gain.setValueAtTime(0.06, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
+          osc.start(ctx.currentTime);
+          osc.stop(ctx.currentTime + 0.15);
+          break;
+        case "dragon_breath":
+          osc.type = "square";
+          osc.frequency.setValueAtTime(150, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(400, ctx.currentTime + 0.2);
+          gain.gain.setValueAtTime(0.06, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+          osc.start(ctx.currentTime);
+          osc.stop(ctx.currentTime + 0.2);
+          break;
+        default:
+          osc.type = "square";
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.1);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
+          osc.start(ctx.currentTime);
+          osc.stop(ctx.currentTime + 0.1);
+      }
     } catch {}
   }
 
@@ -430,6 +631,25 @@ class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
       osc.start(ctx.currentTime);
       osc.stop(ctx.currentTime + 0.25);
+    } catch {}
+  }
+
+  weaponPickup() {
+    try {
+      const ctx = this.getCtx();
+      for (let i = 0; i < 4; i++) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type = "sine";
+        const t = ctx.currentTime + i * 0.08;
+        osc.frequency.setValueAtTime(440 * (1 + i * 0.25), t);
+        gain.gain.setValueAtTime(0.07, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+        osc.start(t);
+        osc.stop(t + 0.12);
+      }
     } catch {}
   }
 
@@ -475,17 +695,51 @@ const CANVAS_W = 800;
 const CANVAS_H = 600;
 const PLAYER_PIXEL_SCALE = 3;
 
-// ─── ENEMY DEFINITIONS ──────────────────────────────────────
 const ENEMY_DEFS: Record<
   EnemyType,
-  { hp: number; points: number; shootInterval: number; w: number; h: number; scale: number }
+  {
+    hp: number;
+    points: number;
+    shootInterval: number;
+    w: number;
+    h: number;
+    scale: number;
+  }
 > = {
   zombie: { hp: 2, points: 100, shootInterval: 3000, w: 36, h: 36, scale: 3 },
-  skeleton: { hp: 2, points: 150, shootInterval: 2000, w: 36, h: 36, scale: 3 },
-  creeper: { hp: 3, points: 200, shootInterval: 2500, w: 36, h: 36, scale: 3 },
-  enderman: { hp: 4, points: 300, shootInterval: 1800, w: 30, h: 48, scale: 3 },
+  skeleton: {
+    hp: 2,
+    points: 150,
+    shootInterval: 2000,
+    w: 36,
+    h: 36,
+    scale: 3,
+  },
+  creeper: {
+    hp: 3,
+    points: 200,
+    shootInterval: 2500,
+    w: 36,
+    h: 36,
+    scale: 3,
+  },
+  enderman: {
+    hp: 4,
+    points: 300,
+    shootInterval: 1800,
+    w: 30,
+    h: 48,
+    scale: 3,
+  },
   ghast: { hp: 6, points: 400, shootInterval: 1500, w: 48, h: 48, scale: 3 },
-  wither: { hp: 20, points: 1000, shootInterval: 800, w: 64, h: 56, scale: 4 },
+  wither: {
+    hp: 20,
+    points: 1000,
+    shootInterval: 800,
+    w: 64,
+    h: 56,
+    scale: 4,
+  },
 };
 
 // ─── HELPERS ─────────────────────────────────────────────────
@@ -530,7 +784,6 @@ function createEnemyWave(wave: number): Enemy[] {
   const enemies: Enemy[] = [];
   const hasBoss = wave % 5 === 0;
 
-  // Determine which enemy types are available for this wave
   const availableTypes: EnemyType[] = ["zombie"];
   if (wave >= 2) availableTypes.push("skeleton");
   if (wave >= 3) availableTypes.push("creeper");
@@ -544,7 +797,8 @@ function createEnemyWave(wave: number): Enemy[] {
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       if (row * cols + col >= enemyCount) break;
-      const type = availableTypes[Math.floor(Math.random() * availableTypes.length)];
+      const type =
+        availableTypes[Math.floor(Math.random() * availableTypes.length)];
       const def = ENEMY_DEFS[type];
       const spacing = 70;
       const startX = (CANVAS_W - cols * spacing) / 2 + 20;
@@ -586,6 +840,148 @@ function createEnemyWave(wave: number): Enemy[] {
   return enemies;
 }
 
+// ─── WEAPON SHOOTING LOGIC ──────────────────────────────────
+function fireWeapon(
+  state: GameState,
+  player: Player
+): Bullet[] {
+  const cx = player.x + player.w / 2;
+  const top = player.y - 4;
+  const w = WEAPON_INFO[player.weapon];
+  const dmg = w.damage + player.bulletDamage - 1; // base weapon dmg + bonus from diamonds
+
+  switch (player.weapon) {
+    case "iron_sword":
+      return [
+        {
+          x: cx - 2,
+          y: top,
+          w: 4,
+          h: 10,
+          speed: -8,
+          damage: dmg,
+          color: "#4488ff",
+        },
+      ];
+
+    case "flame_bow":
+      // Rapid single fire with trail
+      return [
+        {
+          x: cx - 2,
+          y: top,
+          w: 4,
+          h: 8,
+          speed: -10,
+          damage: dmg,
+          color: "#ff8844",
+          weapon: "flame_bow",
+          trail: true,
+        },
+      ];
+
+    case "trident":
+      // 3 piercing projectiles
+      return [
+        {
+          x: cx - 2,
+          y: top,
+          w: 4,
+          h: 12,
+          speed: -7,
+          speedX: 0,
+          damage: dmg,
+          color: "#44dddd",
+          weapon: "trident",
+          piercing: true,
+        },
+        {
+          x: cx - 14,
+          y: top + 6,
+          w: 4,
+          h: 12,
+          speed: -6.5,
+          speedX: -0.5,
+          damage: dmg,
+          color: "#44dddd",
+          weapon: "trident",
+          piercing: true,
+        },
+        {
+          x: cx + 10,
+          y: top + 6,
+          w: 4,
+          h: 12,
+          speed: -6.5,
+          speedX: 0.5,
+          damage: dmg,
+          color: "#44dddd",
+          weapon: "trident",
+          piercing: true,
+        },
+      ];
+
+    case "crossbow":
+      // 5-way spread
+      return [-2, -1, 0, 1, 2].map((a) => ({
+        x: cx - 2,
+        y: top,
+        w: 3,
+        h: 6,
+        speed: -7,
+        speedX: a * 1.8,
+        damage: dmg,
+        color: "#aa8866",
+        weapon: "crossbow",
+      }));
+
+    case "blaze_rod":
+      // Single homing fireball
+      return [
+        {
+          x: cx - 4,
+          y: top,
+          w: 8,
+          h: 8,
+          speed: -5,
+          damage: dmg,
+          color: "#ffaa22",
+          weapon: "blaze_rod",
+          homing: true,
+        },
+      ];
+
+    case "dragon_breath":
+      // AOE explosive shot
+      return [
+        {
+          x: cx - 5,
+          y: top,
+          w: 10,
+          h: 10,
+          speed: -6,
+          damage: dmg,
+          color: "#cc44ff",
+          weapon: "dragon_breath",
+          aoe: true,
+        },
+      ];
+
+    default:
+      return [
+        {
+          x: cx - 2,
+          y: top,
+          w: 4,
+          h: 10,
+          speed: -8,
+          damage: dmg,
+          color: "#4488ff",
+        },
+      ];
+  }
+}
+
 // ─── MAIN COMPONENT ──────────────────────────────────────────
 export default function Game() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -599,7 +995,8 @@ export default function Game() {
   const initGame = useCallback((): GameState => {
     let highScore = 0;
     try {
-      highScore = parseInt(localStorage.getItem("minevaders_high") || "0", 10) || 0;
+      highScore =
+        parseInt(localStorage.getItem("minevaders_high") || "0", 10) || 0;
     } catch {}
 
     const stars: Star[] = [];
@@ -627,6 +1024,8 @@ export default function Game() {
         bulletDamage: 1,
         shield: 0,
         shieldMax: 3,
+        weapon: "iron_sword",
+        weaponTimer: 0,
       },
       bullets: [],
       enemies: [],
@@ -643,6 +1042,8 @@ export default function Game() {
       comboTimer: 0,
       highScore,
       bossWarning: 0,
+      weaponPopup: "",
+      weaponPopupTimer: 0,
     };
   }, []);
 
@@ -663,7 +1064,7 @@ export default function Game() {
       const keys = keysRef.current;
       const { player } = state;
 
-      // Update stars
+      // Stars
       for (const star of state.stars) {
         star.y += star.speed;
         if (star.y > CANVAS_H) {
@@ -672,7 +1073,7 @@ export default function Game() {
         }
       }
 
-      // Screen shake decay
+      // Screen shake
       if (state.screenShake > 0) state.screenShake -= dt * 10;
 
       // Boss warning
@@ -683,6 +1084,26 @@ export default function Game() {
         state.comboTimer -= dt;
         if (state.comboTimer <= 0) state.combo = 0;
       }
+
+      // Weapon popup timer
+      if (state.weaponPopupTimer > 0) {
+        state.weaponPopupTimer -= dt;
+      }
+
+      // Weapon duration timer
+      if (player.weapon !== "iron_sword" && player.weaponTimer > 0) {
+        player.weaponTimer -= dt;
+        if (player.weaponTimer <= 0) {
+          player.weapon = "iron_sword";
+          player.shootRate = WEAPON_INFO.iron_sword.shootRate;
+          state.weaponPopup = "Iron Sword";
+          state.weaponPopupTimer = 1.5;
+        }
+      }
+
+      // Apply weapon shoot rate
+      const wInfo = WEAPON_INFO[player.weapon];
+      player.shootRate = wInfo.shootRate;
 
       // Player movement
       if (keys.has("arrowleft") || keys.has("a")) {
@@ -695,26 +1116,65 @@ export default function Game() {
 
       // Player shooting
       player.shootCooldown -= dt * 1000;
-      if ((keys.has(" ") || keys.has("arrowup") || keys.has("w")) && player.shootCooldown <= 0) {
+      if (
+        (keys.has(" ") || keys.has("arrowup") || keys.has("w")) &&
+        player.shootCooldown <= 0
+      ) {
         player.shootCooldown = player.shootRate;
-        state.bullets.push({
-          x: player.x + player.w / 2 - 2,
-          y: player.y - 4,
-          w: 4,
-          h: 10,
-          speed: -8,
-          damage: player.bulletDamage,
-          color: "#4488ff",
-        });
-        soundRef.current?.shoot();
+        const newBullets = fireWeapon(state, player);
+        state.bullets.push(...newBullets);
+        soundRef.current?.shoot(player.weapon);
       }
 
       // Move bullets
       for (const b of state.bullets) {
         b.y += b.speed;
+        if (b.speedX) b.x += b.speedX;
+
+        // Homing behavior
+        if (b.homing && !b.isEnemy && state.enemies.length > 0) {
+          let closest: Enemy | null = null;
+          let closestDist = Infinity;
+          for (const e of state.enemies) {
+            const dist = Math.hypot(
+              e.x + e.w / 2 - b.x,
+              e.y + e.h / 2 - b.y
+            );
+            if (dist < closestDist) {
+              closestDist = dist;
+              closest = e;
+            }
+          }
+          if (closest) {
+            const dx = closest.x + closest.w / 2 - b.x;
+            const dy = closest.y + closest.h / 2 - b.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 0) {
+              b.speedX = (b.speedX || 0) + (dx / dist) * 0.3;
+              b.speed += (dy / dist) * 0.1;
+              // Clamp speed
+              b.speed = Math.max(-8, Math.min(-2, b.speed));
+              b.speedX = Math.max(-4, Math.min(4, b.speedX || 0));
+            }
+          }
+        }
+
+        // Trail particles for flame bow
+        if (b.trail && !b.isEnemy && Math.random() < 0.5) {
+          state.particles.push({
+            x: b.x + b.w / 2,
+            y: b.y + b.h,
+            vx: (Math.random() - 0.5) * 1,
+            vy: Math.random() * 2,
+            life: 0.3,
+            maxLife: 0.3,
+            color: Math.random() > 0.5 ? "#ff8844" : "#ffcc22",
+            size: Math.random() * 3 + 1,
+          });
+        }
       }
       state.bullets = state.bullets.filter(
-        (b) => b.y > -20 && b.y < CANVAS_H + 20
+        (b) => b.y > -20 && b.y < CANVAS_H + 20 && b.x > -20 && b.x < CANVAS_W + 20
       );
 
       // Enemy movement and logic
@@ -725,7 +1185,6 @@ export default function Game() {
         enemy.x += moveDir * moveSpeed;
         enemy.animFrame += dt;
 
-        // Enemy shooting
         enemy.shootTimer -= dt * 1000;
         if (enemy.shootTimer <= 0) {
           enemy.shootTimer = enemy.shootInterval + Math.random() * 500;
@@ -739,10 +1198,9 @@ export default function Game() {
               : "#ff4444";
 
           if (enemy.type === "ghast" || enemy.type === "wither") {
-            // Fire spread pattern
             for (let a = -1; a <= 1; a++) {
               state.bullets.push({
-                x: enemy.x + enemy.w / 2 - 3,
+                x: enemy.x + enemy.w / 2 - 3 + a * 15,
                 y: enemy.y + enemy.h,
                 w: 6,
                 h: 6,
@@ -751,8 +1209,6 @@ export default function Game() {
                 isEnemy: true,
                 color: bulletColor,
               });
-              // Offset horizontal
-              state.bullets[state.bullets.length - 1].x += a * 15;
             }
           } else {
             state.bullets.push({
@@ -775,10 +1231,64 @@ export default function Game() {
 
       for (const b of state.bullets) {
         if (b.isEnemy) continue;
+        if (deadBullets.has(b)) continue;
         for (const e of state.enemies) {
           if (deadEnemies.has(e)) continue;
           if (rectsOverlap(b.x, b.y, b.w, b.h, e.x, e.y, e.w, e.h)) {
-            deadBullets.add(b);
+            // Piercing bullets don't die on hit
+            if (!b.piercing) {
+              deadBullets.add(b);
+            }
+
+            // AOE damage
+            if (b.aoe) {
+              deadBullets.add(b);
+              state.screenShake = 4;
+              spawnParticles(
+                state.particles,
+                b.x,
+                b.y,
+                12,
+                "#cc44ff",
+                5
+              );
+              // Damage all enemies in radius
+              for (const e2 of state.enemies) {
+                const dist = Math.hypot(
+                  e2.x + e2.w / 2 - b.x,
+                  e2.y + e2.h / 2 - b.y
+                );
+                if (dist < 100) {
+                  e2.hp -= b.damage;
+                  spawnParticles(
+                    state.particles,
+                    e2.x + e2.w / 2,
+                    e2.y + e2.h / 2,
+                    5,
+                    "#cc44ff",
+                    3
+                  );
+                  if (e2.hp <= 0 && !deadEnemies.has(e2)) {
+                    deadEnemies.add(e2);
+                    state.combo++;
+                    state.comboTimer = 2;
+                    state.score +=
+                      e2.points * Math.min(state.combo, 10);
+                    soundRef.current?.explosion();
+                    spawnParticles(
+                      state.particles,
+                      e2.x + e2.w / 2,
+                      e2.y + e2.h / 2,
+                      15,
+                      "#cc44ff",
+                      5
+                    );
+                  }
+                }
+              }
+              break; // AOE bullet is consumed
+            }
+
             e.hp -= b.damage;
             soundRef.current?.hit();
             spawnParticles(
@@ -812,15 +1322,38 @@ export default function Game() {
                 5
               );
 
-              // Power-up drop chance
-              if (Math.random() < 0.15 || e.type === "wither") {
+              // ─── DROP LOGIC: 50% weapon, else 15% power-up ───
+              if (Math.random() < 0.5) {
+                // 50% chance weapon drop
+                const weaponTypes: WeaponType[] = [
+                  "flame_bow",
+                  "trident",
+                  "crossbow",
+                  "blaze_rod",
+                  "dragon_breath",
+                ];
+                const wType =
+                  weaponTypes[
+                    Math.floor(Math.random() * weaponTypes.length)
+                  ];
+                state.powerUps.push({
+                  x: e.x + e.w / 2 - 15,
+                  y: e.y + e.h / 2,
+                  type: wType,
+                  w: 30,
+                  h: 30,
+                  speed: 1.5,
+                });
+              } else if (Math.random() < 0.3 || e.type === "wither") {
+                // ~15% power-up (or guaranteed from wither)
                 const types: PowerUp["type"][] = [
                   "diamond",
                   "golden_apple",
                   "tnt",
                   "ender_pearl",
                 ];
-                const pType = types[Math.floor(Math.random() * types.length)];
+                const pType =
+                  types[Math.floor(Math.random() * types.length)];
                 state.powerUps.push({
                   x: e.x + e.w / 2 - 15,
                   y: e.y + e.h / 2,
@@ -831,6 +1364,8 @@ export default function Game() {
                 });
               }
             }
+
+            if (!b.piercing) break; // Non-piercing stops at first enemy
           }
         }
       }
@@ -839,7 +1374,16 @@ export default function Game() {
       for (const b of state.bullets) {
         if (!b.isEnemy) continue;
         if (
-          rectsOverlap(b.x, b.y, b.w, b.h, player.x, player.y, player.w, player.h)
+          rectsOverlap(
+            b.x,
+            b.y,
+            b.w,
+            b.h,
+            player.x,
+            player.y,
+            player.w,
+            player.h
+          )
         ) {
           deadBullets.add(b);
           if (player.shield > 0) {
@@ -869,14 +1413,17 @@ export default function Game() {
             if (state.score > state.highScore) {
               state.highScore = state.score;
               try {
-                localStorage.setItem("minevaders_high", state.score.toString());
+                localStorage.setItem(
+                  "minevaders_high",
+                  state.score.toString()
+                );
               } catch {}
             }
           }
         }
       }
 
-      // Remove dead things
+      // Remove dead
       state.bullets = state.bullets.filter((b) => !deadBullets.has(b));
       state.enemies = state.enemies.filter((e) => !deadEnemies.has(e));
 
@@ -885,61 +1432,101 @@ export default function Game() {
         p.y += p.speed;
       }
       const collectedPowerUps: Set<PowerUp> = new Set();
+      const weaponDropTypes: Set<string> = new Set([
+        "flame_bow",
+        "trident",
+        "crossbow",
+        "blaze_rod",
+        "dragon_breath",
+      ]);
+
       for (const p of state.powerUps) {
         if (
-          rectsOverlap(p.x, p.y, p.w, p.h, player.x, player.y, player.w, player.h)
+          rectsOverlap(
+            p.x,
+            p.y,
+            p.w,
+            p.h,
+            player.x,
+            player.y,
+            player.w,
+            player.h
+          )
         ) {
           collectedPowerUps.add(p);
-          soundRef.current?.powerup();
-          spawnParticles(
-            state.particles,
-            p.x + p.w / 2,
-            p.y + p.h / 2,
-            10,
-            "#ffff44",
-            4
-          );
 
-          switch (p.type) {
-            case "diamond":
-              player.bulletDamage += 1;
-              break;
-            case "golden_apple":
-              player.hp = Math.min(player.hp + 2, player.maxHp);
-              break;
-            case "tnt":
-              // Explode all nearby enemies
-              for (const e of state.enemies) {
-                const dist = Math.hypot(
-                  e.x + e.w / 2 - (p.x + p.w / 2),
-                  e.y + e.h / 2 - (p.y + p.h / 2)
-                );
-                if (dist < 200) {
-                  e.hp -= 5;
-                  spawnParticles(
-                    state.particles,
-                    e.x + e.w / 2,
-                    e.y + e.h / 2,
-                    8,
-                    "#ff8844",
-                    4
+          if (weaponDropTypes.has(p.type)) {
+            // Weapon pickup
+            const wType = p.type as WeaponType;
+            const wInfo = WEAPON_INFO[wType];
+            player.weapon = wType;
+            player.weaponTimer = wInfo.duration;
+            player.shootRate = wInfo.shootRate;
+            state.weaponPopup = wInfo.name;
+            state.weaponPopupTimer = 2;
+            soundRef.current?.weaponPickup();
+            spawnParticles(
+              state.particles,
+              p.x + p.w / 2,
+              p.y + p.h / 2,
+              12,
+              wInfo.color,
+              4
+            );
+          } else {
+            // Original power-ups
+            soundRef.current?.powerup();
+            spawnParticles(
+              state.particles,
+              p.x + p.w / 2,
+              p.y + p.h / 2,
+              10,
+              "#ffff44",
+              4
+            );
+
+            switch (p.type) {
+              case "diamond":
+                player.bulletDamage += 1;
+                break;
+              case "golden_apple":
+                player.hp = Math.min(player.hp + 2, player.maxHp);
+                break;
+              case "tnt":
+                for (const e of state.enemies) {
+                  const dist = Math.hypot(
+                    e.x + e.w / 2 - (p.x + p.w / 2),
+                    e.y + e.h / 2 - (p.y + p.h / 2)
                   );
+                  if (dist < 200) {
+                    e.hp -= 5;
+                    spawnParticles(
+                      state.particles,
+                      e.x + e.w / 2,
+                      e.y + e.h / 2,
+                      8,
+                      "#ff8844",
+                      4
+                    );
+                  }
                 }
-              }
-              state.screenShake = 8;
-              soundRef.current?.explosion();
-              // Remove dead enemies from TNT
-              state.enemies = state.enemies.filter((e) => {
-                if (e.hp <= 0) {
-                  state.score += e.points;
-                  return false;
-                }
-                return true;
-              });
-              break;
-            case "ender_pearl":
-              player.shield = Math.min(player.shield + 2, player.shieldMax);
-              break;
+                state.screenShake = 8;
+                soundRef.current?.explosion();
+                state.enemies = state.enemies.filter((e) => {
+                  if (e.hp <= 0) {
+                    state.score += e.points;
+                    return false;
+                  }
+                  return true;
+                });
+                break;
+              case "ender_pearl":
+                player.shield = Math.min(
+                  player.shield + 2,
+                  player.shieldMax
+                );
+                break;
+            }
           }
         }
       }
@@ -955,7 +1542,7 @@ export default function Game() {
       }
       state.particles = state.particles.filter((p) => p.life > 0);
 
-      // Check if wave is cleared
+      // Wave cleared
       if (state.enemies.length === 0 && state.wave > 0) {
         startWave(state);
       }
@@ -964,224 +1551,336 @@ export default function Game() {
   );
 
   // ─── RENDER ───────────────────────────────────────────────
-  const render = useCallback((ctx: CanvasRenderingContext2D, state: GameState) => {
-    ctx.save();
+  const render = useCallback(
+    (ctx: CanvasRenderingContext2D, state: GameState) => {
+      ctx.save();
 
-    // Screen shake
-    if (state.screenShake > 0) {
-      const shakeX = (Math.random() - 0.5) * state.screenShake * 2;
-      const shakeY = (Math.random() - 0.5) * state.screenShake * 2;
-      ctx.translate(shakeX, shakeY);
-    }
-
-    // Background
-    ctx.fillStyle = "#0a0a0a";
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-
-    // Stars
-    for (const star of state.stars) {
-      const alpha = 0.3 + star.brightness * 0.7;
-      ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-      ctx.fillRect(star.x, star.y, star.size, star.size);
-    }
-
-    if (!state.gameStarted) {
-      // Title screen
-      ctx.fillStyle = "#4488ff";
-      ctx.font = "bold 48px monospace";
-      ctx.textAlign = "center";
-      ctx.fillText("MINEVADERS", CANVAS_W / 2, 180);
-
-      ctx.fillStyle = "#44ff44";
-      ctx.font = "bold 20px monospace";
-      ctx.fillText("Minecraft meets Space Invaders", CANVAS_W / 2, 220);
-
-      // Draw sample enemies
-      drawSprite(ctx, "zombie", 200, 280, 3);
-      drawSprite(ctx, "skeleton", 300, 280, 3);
-      drawSprite(ctx, "creeper", 400, 280, 3);
-      drawSprite(ctx, "enderman", 500, 270, 3);
-
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 22px monospace";
-      ctx.fillText("Press ENTER or SPACE to start", CANVAS_W / 2, 400);
-
-      ctx.fillStyle = "#aaaaaa";
-      ctx.font = "16px monospace";
-      ctx.fillText("Arrow keys / WASD to move", CANVAS_W / 2, 440);
-      ctx.fillText("SPACE / W / UP to shoot", CANVAS_W / 2, 465);
-
-      if (state.highScore > 0) {
-        ctx.fillStyle = "#ffaa44";
-        ctx.font = "18px monospace";
-        ctx.fillText(`High Score: ${state.highScore}`, CANVAS_W / 2, 520);
+      if (state.screenShake > 0) {
+        const shakeX = (Math.random() - 0.5) * state.screenShake * 2;
+        const shakeY = (Math.random() - 0.5) * state.screenShake * 2;
+        ctx.translate(shakeX, shakeY);
       }
 
-      // Draw power-up legend
-      ctx.font = "12px monospace";
-      ctx.fillStyle = "#44eeee";
-      ctx.fillText("Diamond = +Damage", 200, 540);
-      ctx.fillStyle = "#eecc44";
-      ctx.fillText("G.Apple = +Health", 370, 540);
-      ctx.fillStyle = "#ee5555";
-      ctx.fillText("TNT = Boom!", 510, 540);
-      ctx.fillStyle = "#cc44ff";
-      ctx.fillText("E.Pearl = +Shield", 650, 540);
+      // Background
+      ctx.fillStyle = "#0a0a0a";
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      // Stars
+      for (const star of state.stars) {
+        const alpha = 0.3 + star.brightness * 0.7;
+        ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+        ctx.fillRect(star.x, star.y, star.size, star.size);
+      }
+
+      if (!state.gameStarted) {
+        // Title screen
+        ctx.fillStyle = "#4488ff";
+        ctx.font = "bold 48px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("MINEVADERS", CANVAS_W / 2, 150);
+
+        ctx.fillStyle = "#44ff44";
+        ctx.font = "bold 20px monospace";
+        ctx.fillText("Minecraft meets Space Invaders", CANVAS_W / 2, 190);
+
+        // Sample enemies
+        drawSprite(ctx, "zombie", 200, 230, 3);
+        drawSprite(ctx, "skeleton", 300, 230, 3);
+        drawSprite(ctx, "creeper", 400, 230, 3);
+        drawSprite(ctx, "enderman", 500, 220, 3);
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 22px monospace";
+        ctx.fillText("Press ENTER or SPACE to start", CANVAS_W / 2, 340);
+
+        ctx.fillStyle = "#aaaaaa";
+        ctx.font = "16px monospace";
+        ctx.fillText("Arrow keys / WASD to move", CANVAS_W / 2, 375);
+        ctx.fillText("SPACE / W / UP to shoot", CANVAS_W / 2, 398);
+
+        // Weapon legend
+        ctx.fillStyle = "#ffaa44";
+        ctx.font = "bold 14px monospace";
+        ctx.fillText("── WEAPON DROPS (50% chance) ──", CANVAS_W / 2, 435);
+        ctx.font = "12px monospace";
+
+        const weapons: { name: string; desc: string; color: string; sprite: string }[] = [
+          { name: "Flame Bow", desc: "Rapid fire", color: "#ff8844", sprite: "flame_bow" },
+          { name: "Trident", desc: "Piercing x3", color: "#44dddd", sprite: "trident" },
+          { name: "Crossbow", desc: "5-way spread", color: "#aa8866", sprite: "crossbow" },
+          { name: "Blaze Rod", desc: "Homing", color: "#ffaa22", sprite: "blaze_rod" },
+          { name: "Dragon Breath", desc: "AOE blast", color: "#cc44ff", sprite: "dragon_breath" },
+        ];
+        weapons.forEach((w, i) => {
+          const wx = 100 + i * 130;
+          drawSprite(ctx, w.sprite, wx, 450, 2.5);
+          ctx.fillStyle = w.color;
+          ctx.fillText(w.name, wx + 12, 482);
+          ctx.fillStyle = "#888";
+          ctx.fillText(w.desc, wx + 12, 496);
+        });
+
+        // Power-up legend
+        ctx.fillStyle = "#ffaa44";
+        ctx.font = "bold 14px monospace";
+        ctx.fillText("── POWER-UPS ──", CANVAS_W / 2, 525);
+        ctx.font = "12px monospace";
+        ctx.fillStyle = "#44eeee";
+        ctx.fillText("Diamond=+DMG", 160, 545);
+        ctx.fillStyle = "#eecc44";
+        ctx.fillText("G.Apple=+HP", 320, 545);
+        ctx.fillStyle = "#ee5555";
+        ctx.fillText("TNT=Boom!", 460, 545);
+        ctx.fillStyle = "#cc44ff";
+        ctx.fillText("E.Pearl=Shield", 590, 545);
+
+        if (state.highScore > 0) {
+          ctx.fillStyle = "#ffaa44";
+          ctx.font = "18px monospace";
+          ctx.fillText(
+            `High Score: ${state.highScore}`,
+            CANVAS_W / 2,
+            575
+          );
+        }
+
+        ctx.restore();
+        return;
+      }
+
+      // Boss warning
+      if (state.bossWarning > 0) {
+        const alpha = Math.sin(state.bossWarning * 0.2) * 0.3 + 0.3;
+        ctx.fillStyle = `rgba(128, 0, 255, ${alpha})`;
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+        ctx.fillStyle = "#ff44ff";
+        ctx.font = "bold 36px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("WITHER BOSS INCOMING!", CANVAS_W / 2, CANVAS_H / 2);
+      }
+
+      // Power-ups
+      for (const p of state.powerUps) {
+        drawSprite(ctx, p.type, p.x, p.y, 3);
+        // Glow for weapon drops
+        if (
+          [
+            "flame_bow",
+            "trident",
+            "crossbow",
+            "blaze_rod",
+            "dragon_breath",
+          ].includes(p.type)
+        ) {
+          const glow = Math.sin(Date.now() * 0.006) * 0.15 + 0.25;
+          const wColor = WEAPON_INFO[p.type as WeaponType]?.color || "#fff";
+          ctx.shadowColor = wColor;
+          ctx.shadowBlur = 12;
+          ctx.fillStyle = `rgba(255,255,255,${glow})`;
+          ctx.fillRect(p.x + 5, p.y + 5, p.w - 10, p.h - 10);
+          ctx.shadowBlur = 0;
+        }
+      }
+
+      // Enemies
+      for (const enemy of state.enemies) {
+        const def = ENEMY_DEFS[enemy.type];
+        drawSprite(ctx, enemy.type, enemy.x, enemy.y, def.scale);
+
+        if (enemy.hp < enemy.maxHp) {
+          const barW = enemy.w;
+          const barH = 4;
+          const barY = enemy.y - 8;
+          ctx.fillStyle = "#333333";
+          ctx.fillRect(enemy.x, barY, barW, barH);
+          ctx.fillStyle =
+            enemy.hp / enemy.maxHp > 0.5 ? "#44ff44" : "#ff4444";
+          ctx.fillRect(
+            enemy.x,
+            barY,
+            barW * (enemy.hp / enemy.maxHp),
+            barH
+          );
+        }
+      }
+
+      // Player
+      drawSprite(
+        ctx,
+        "player",
+        state.player.x,
+        state.player.y,
+        PLAYER_PIXEL_SCALE
+      );
+
+      // Shield
+      if (state.player.shield > 0) {
+        ctx.strokeStyle = `rgba(68, 204, 255, ${0.4 + Math.sin(Date.now() * 0.005) * 0.2})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(
+          state.player.x + state.player.w / 2,
+          state.player.y + state.player.h / 2,
+          state.player.w / 2 + 8,
+          state.player.h / 2 + 8,
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+      }
+
+      // Bullets
+      for (const b of state.bullets) {
+        ctx.fillStyle = b.color;
+        ctx.shadowColor = b.color;
+        ctx.shadowBlur = b.aoe ? 12 : b.homing ? 10 : 6;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+
+        // Special bullet visuals
+        if (b.homing && !b.isEnemy) {
+          ctx.beginPath();
+          ctx.arc(b.x + b.w / 2, b.y + b.h / 2, 6, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 170, 34, 0.3)`;
+          ctx.fill();
+        }
+        if (b.aoe && !b.isEnemy) {
+          ctx.beginPath();
+          ctx.arc(b.x + b.w / 2, b.y + b.h / 2, 8, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(204, 68, 255, 0.3)`;
+          ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+      }
+
+      // Particles
+      for (const p of state.particles) {
+        const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+      }
+      ctx.globalAlpha = 1;
+
+      // ─── HUD ──────────────────────────────────
+      ctx.textAlign = "left";
+
+      // Hearts
+      ctx.font = "16px monospace";
+      for (let i = 0; i < state.player.maxHp; i++) {
+        ctx.fillStyle = i < state.player.hp ? "#ff4444" : "#444444";
+        ctx.fillText("\u2764", 10 + i * 22, 24);
+      }
+
+      // Shield
+      if (state.player.shield > 0) {
+        ctx.fillStyle = "#44ccff";
+        for (let i = 0; i < state.player.shield; i++) {
+          ctx.fillText("\u25c6", 10 + i * 22, 48);
+        }
+      }
+
+      // Current weapon display
+      const currentW = WEAPON_INFO[state.player.weapon];
+      ctx.fillStyle = currentW.color;
+      ctx.font = "bold 13px monospace";
+      ctx.fillText(`\u2694 ${currentW.name}`, 10, 70);
+      if (
+        state.player.weapon !== "iron_sword" &&
+        state.player.weaponTimer > 0
+      ) {
+        // Timer bar
+        const maxDur = WEAPON_INFO[state.player.weapon].duration;
+        const pct = state.player.weaponTimer / maxDur;
+        ctx.fillStyle = "#333";
+        ctx.fillRect(10, 76, 100, 4);
+        ctx.fillStyle = currentW.color;
+        ctx.fillRect(10, 76, 100 * pct, 4);
+      }
+
+      // Damage bonus
+      if (state.player.bulletDamage > 1) {
+        ctx.fillStyle = "#44eeee";
+        ctx.font = "12px monospace";
+        ctx.fillText(`DMG: ${state.player.bulletDamage}`, 10, 94);
+      }
+
+      // Score
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 18px monospace";
+      ctx.textAlign = "right";
+      ctx.fillText(`Score: ${state.score}`, CANVAS_W - 10, 24);
+
+      // Wave
+      ctx.fillStyle = "#aaaaaa";
+      ctx.font = "14px monospace";
+      ctx.fillText(`Wave ${state.wave}`, CANVAS_W - 10, 48);
+
+      // Combo
+      if (state.combo > 1) {
+        ctx.fillStyle = "#ffaa44";
+        ctx.font = "bold 16px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`${state.combo}x COMBO!`, CANVAS_W / 2, 24);
+      }
+
+      // Weapon pickup popup
+      if (state.weaponPopupTimer > 0) {
+        const alpha = Math.min(1, state.weaponPopupTimer / 0.5);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = "#000000aa";
+        ctx.fillRect(CANVAS_W / 2 - 120, CANVAS_H / 2 + 100, 240, 40);
+        ctx.fillStyle =
+          WEAPON_INFO[state.player.weapon]?.color || "#ffffff";
+        ctx.font = "bold 18px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(
+          `\u2694 ${state.weaponPopup}!`,
+          CANVAS_W / 2,
+          CANVAS_H / 2 + 126
+        );
+        ctx.globalAlpha = 1;
+      }
+
+      // Game Over
+      if (state.gameOver) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+        ctx.fillStyle = "#ff4444";
+        ctx.font = "bold 48px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("GAME OVER", CANVAS_W / 2, CANVAS_H / 2 - 40);
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "24px monospace";
+        ctx.fillText(
+          `Score: ${state.score}`,
+          CANVAS_W / 2,
+          CANVAS_H / 2 + 10
+        );
+
+        ctx.fillStyle = "#ffaa44";
+        ctx.font = "20px monospace";
+        ctx.fillText(
+          `High Score: ${state.highScore}`,
+          CANVAS_W / 2,
+          CANVAS_H / 2 + 50
+        );
+
+        ctx.fillStyle = "#aaaaaa";
+        ctx.font = "18px monospace";
+        ctx.fillText(
+          "Press ENTER to restart",
+          CANVAS_W / 2,
+          CANVAS_H / 2 + 100
+        );
+      }
 
       ctx.restore();
-      return;
-    }
-
-    // Boss warning
-    if (state.bossWarning > 0) {
-      const alpha = Math.sin(state.bossWarning * 0.2) * 0.3 + 0.3;
-      ctx.fillStyle = `rgba(128, 0, 255, ${alpha})`;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-      ctx.fillStyle = "#ff44ff";
-      ctx.font = "bold 36px monospace";
-      ctx.textAlign = "center";
-      ctx.fillText("WITHER BOSS INCOMING!", CANVAS_W / 2, CANVAS_H / 2);
-    }
-
-    // Power-ups
-    for (const p of state.powerUps) {
-      drawSprite(ctx, p.type, p.x, p.y, 3);
-    }
-
-    // Enemies
-    for (const enemy of state.enemies) {
-      const def = ENEMY_DEFS[enemy.type];
-      drawSprite(ctx, enemy.type, enemy.x, enemy.y, def.scale);
-
-      // HP bar
-      if (enemy.hp < enemy.maxHp) {
-        const barW = enemy.w;
-        const barH = 4;
-        const barY = enemy.y - 8;
-        ctx.fillStyle = "#333333";
-        ctx.fillRect(enemy.x, barY, barW, barH);
-        ctx.fillStyle = enemy.hp / enemy.maxHp > 0.5 ? "#44ff44" : "#ff4444";
-        ctx.fillRect(enemy.x, barY, barW * (enemy.hp / enemy.maxHp), barH);
-      }
-    }
-
-    // Player
-    drawSprite(ctx, "player", state.player.x, state.player.y, PLAYER_PIXEL_SCALE);
-
-    // Shield effect
-    if (state.player.shield > 0) {
-      ctx.strokeStyle = `rgba(68, 204, 255, ${0.4 + Math.sin(Date.now() * 0.005) * 0.2})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(
-        state.player.x + state.player.w / 2,
-        state.player.y + state.player.h / 2,
-        state.player.w / 2 + 8,
-        state.player.h / 2 + 8,
-        0,
-        0,
-        Math.PI * 2
-      );
-      ctx.stroke();
-    }
-
-    // Bullets
-    for (const b of state.bullets) {
-      ctx.fillStyle = b.color;
-      ctx.fillRect(b.x, b.y, b.w, b.h);
-      // Glow
-      ctx.shadowColor = b.color;
-      ctx.shadowBlur = 6;
-      ctx.fillRect(b.x, b.y, b.w, b.h);
-      ctx.shadowBlur = 0;
-    }
-
-    // Particles
-    for (const p of state.particles) {
-      const alpha = Math.max(0, p.life / p.maxLife);
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = p.color;
-      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
-    }
-    ctx.globalAlpha = 1;
-
-    // ─── HUD ──────────────────────────────────
-    ctx.textAlign = "left";
-
-    // Health hearts
-    ctx.fillStyle = "#ff4444";
-    ctx.font = "16px monospace";
-    for (let i = 0; i < state.player.maxHp; i++) {
-      const heartX = 10 + i * 22;
-      if (i < state.player.hp) {
-        ctx.fillStyle = "#ff4444";
-        ctx.fillText("\u2764", heartX, 24);
-      } else {
-        ctx.fillStyle = "#444444";
-        ctx.fillText("\u2764", heartX, 24);
-      }
-    }
-
-    // Shield
-    if (state.player.shield > 0) {
-      ctx.fillStyle = "#44ccff";
-      for (let i = 0; i < state.player.shield; i++) {
-        ctx.fillText("\u25c6", 10 + i * 22, 48);
-      }
-    }
-
-    // Score
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 18px monospace";
-    ctx.textAlign = "right";
-    ctx.fillText(`Score: ${state.score}`, CANVAS_W - 10, 24);
-
-    // Wave
-    ctx.fillStyle = "#aaaaaa";
-    ctx.font = "14px monospace";
-    ctx.fillText(`Wave ${state.wave}`, CANVAS_W - 10, 48);
-
-    // Combo
-    if (state.combo > 1) {
-      ctx.fillStyle = "#ffaa44";
-      ctx.font = "bold 16px monospace";
-      ctx.textAlign = "center";
-      ctx.fillText(`${state.combo}x COMBO!`, CANVAS_W / 2, 24);
-    }
-
-    // Damage level indicator
-    if (state.player.bulletDamage > 1) {
-      ctx.fillStyle = "#44eeee";
-      ctx.font = "12px monospace";
-      ctx.textAlign = "left";
-      ctx.fillText(`DMG: ${state.player.bulletDamage}`, 10, 70);
-    }
-
-    // Game Over
-    if (state.gameOver) {
-      ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-
-      ctx.fillStyle = "#ff4444";
-      ctx.font = "bold 48px monospace";
-      ctx.textAlign = "center";
-      ctx.fillText("GAME OVER", CANVAS_W / 2, CANVAS_H / 2 - 40);
-
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "24px monospace";
-      ctx.fillText(`Score: ${state.score}`, CANVAS_W / 2, CANVAS_H / 2 + 10);
-
-      ctx.fillStyle = "#ffaa44";
-      ctx.font = "20px monospace";
-      ctx.fillText(`High Score: ${state.highScore}`, CANVAS_W / 2, CANVAS_H / 2 + 50);
-
-      ctx.fillStyle = "#aaaaaa";
-      ctx.font = "18px monospace";
-      ctx.fillText("Press ENTER to restart", CANVAS_W / 2, CANVAS_H / 2 + 100);
-    }
-
-    ctx.restore();
-  }, []);
+    },
+    []
+  );
 
   // ─── MAIN LOOP ────────────────────────────────────────────
   const gameLoop = useCallback(
@@ -1241,8 +1940,9 @@ export default function Game() {
         }
       }
 
-      // Prevent scrolling
-      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
+      if (
+        ["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)
+      ) {
         e.preventDefault();
       }
     };
