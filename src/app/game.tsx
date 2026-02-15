@@ -98,6 +98,14 @@ interface Player extends Vec2 {
   weaponTimer: number;
 }
 
+interface TouchState {
+  active: boolean;
+  x: number;
+  y: number;
+  startX: number;
+  startY: number;
+}
+
 interface GameState {
   player: Player;
   bullets: Bullet[];
@@ -117,6 +125,7 @@ interface GameState {
   bossWarning: number;
   weaponPopup: string;
   weaponPopupTimer: number;
+  isTouchDevice: boolean;
 }
 
 // ─── WEAPON DEFINITIONS ─────────────────────────────────────
@@ -990,6 +999,13 @@ export default function Game() {
   const soundRef = useRef<SoundEngine | null>(null);
   const rafRef = useRef<number>(0);
   const lastTimeRef = useRef<number>(0);
+  const touchRef = useRef<TouchState>({
+    active: false,
+    x: CANVAS_W / 2,
+    y: CANVAS_H / 2,
+    startX: 0,
+    startY: 0,
+  });
   const [, forceRender] = useState(0);
 
   const initGame = useCallback((): GameState => {
@@ -1044,6 +1060,7 @@ export default function Game() {
       bossWarning: 0,
       weaponPopup: "",
       weaponPopupTimer: 0,
+      isTouchDevice: false,
     };
   }, []);
 
@@ -1105,21 +1122,31 @@ export default function Game() {
       const wInfo = WEAPON_INFO[player.weapon];
       player.shootRate = wInfo.shootRate;
 
-      // Player movement
+      // Player movement — keyboard
       if (keys.has("arrowleft") || keys.has("a")) {
         player.x -= player.speed;
       }
       if (keys.has("arrowright") || keys.has("d")) {
         player.x += player.speed;
       }
+
+      // Player movement — touch: move toward touch X position
+      const touch = touchRef.current;
+      if (touch.active) {
+        const targetX = touch.x - player.w / 2;
+        const dx = targetX - player.x;
+        if (Math.abs(dx) > 3) {
+          player.x += Math.sign(dx) * Math.min(Math.abs(dx), player.speed + 2);
+        }
+      }
+
       player.x = Math.max(0, Math.min(CANVAS_W - player.w, player.x));
 
-      // Player shooting
+      // Player shooting — keyboard or auto-fire on touch
       player.shootCooldown -= dt * 1000;
-      if (
-        (keys.has(" ") || keys.has("arrowup") || keys.has("w")) &&
-        player.shootCooldown <= 0
-      ) {
+      const wantsShoot =
+        keys.has(" ") || keys.has("arrowup") || keys.has("w") || touch.active;
+      if (wantsShoot && player.shootCooldown <= 0) {
         player.shootCooldown = player.shootRate;
         const newBullets = fireWeapon(state, player);
         state.bullets.push(...newBullets);
@@ -1591,12 +1618,21 @@ export default function Game() {
 
         ctx.fillStyle = "#ffffff";
         ctx.font = "bold 22px monospace";
-        ctx.fillText("Press ENTER or SPACE to start", CANVAS_W / 2, 340);
+        if (state.isTouchDevice) {
+          ctx.fillText("Tap to start", CANVAS_W / 2, 340);
+        } else {
+          ctx.fillText("Press ENTER or SPACE to start", CANVAS_W / 2, 340);
+        }
 
         ctx.fillStyle = "#aaaaaa";
         ctx.font = "16px monospace";
-        ctx.fillText("Arrow keys / WASD to move", CANVAS_W / 2, 375);
-        ctx.fillText("SPACE / W / UP to shoot", CANVAS_W / 2, 398);
+        if (state.isTouchDevice) {
+          ctx.fillText("Touch & drag to move", CANVAS_W / 2, 375);
+          ctx.fillText("Auto-fires while touching", CANVAS_W / 2, 398);
+        } else {
+          ctx.fillText("Arrow keys / WASD to move", CANVAS_W / 2, 375);
+          ctx.fillText("SPACE / W / UP to shoot", CANVAS_W / 2, 398);
+        }
 
         // Weapon legend
         ctx.fillStyle = "#ffaa44";
@@ -1728,6 +1764,20 @@ export default function Game() {
           Math.PI * 2
         );
         ctx.stroke();
+      }
+
+      // Touch indicator
+      if (state.isTouchDevice && touchRef.current.active) {
+        const tx = touchRef.current.x;
+        const alpha = 0.15 + Math.sin(Date.now() * 0.008) * 0.05;
+        ctx.strokeStyle = `rgba(68, 136, 255, ${alpha + 0.2})`;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(tx, 0);
+        ctx.lineTo(tx, CANVAS_H);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
 
       // Bullets
@@ -1871,7 +1921,7 @@ export default function Game() {
         ctx.fillStyle = "#aaaaaa";
         ctx.font = "18px monospace";
         ctx.fillText(
-          "Press ENTER to restart",
+          state.isTouchDevice ? "Tap to restart" : "Press ENTER to restart",
           CANVAS_W / 2,
           CANVAS_H / 2 + 100
         );
@@ -1904,13 +1954,35 @@ export default function Game() {
     [update, render]
   );
 
+  // ─── HELPER: convert touch/mouse coords to canvas coords ──
+  const getCanvasCoords = useCallback(
+    (clientX: number, clientY: number): { x: number; y: number } => {
+      const canvas = canvasRef.current;
+      if (!canvas) return { x: 0, y: 0 };
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = CANVAS_W / rect.width;
+      const scaleY = CANVAS_H / rect.height;
+      return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY,
+      };
+    },
+    []
+  );
+
   // ─── INIT ─────────────────────────────────────────────────
   useEffect(() => {
     soundRef.current = new SoundEngine();
     stateRef.current = initGame();
+    // Detect touch device
+    const isTouch =
+      "ontouchstart" in window || navigator.maxTouchPoints > 0;
+    stateRef.current.isTouchDevice = isTouch;
+
     lastTimeRef.current = performance.now();
     rafRef.current = requestAnimationFrame(gameLoop);
 
+    // ── Keyboard handlers ───────────────────────────────────
     const handleKeyDown = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       keysRef.current.add(key);
@@ -1927,6 +1999,7 @@ export default function Game() {
         } else if (state.gameOver) {
           stateRef.current = initGame();
           stateRef.current.gameStarted = true;
+          stateRef.current.isTouchDevice = state.isTouchDevice;
           startWave(stateRef.current);
           forceRender((n) => n + 1);
           e.preventDefault();
@@ -1951,29 +2024,112 @@ export default function Game() {
       keysRef.current.delete(e.key.toLowerCase());
     };
 
+    // ── Touch handlers ──────────────────────────────────────
+    const canvas = canvasRef.current;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      e.preventDefault();
+      const state = stateRef.current;
+      if (!state) return;
+
+      // Mark as touch device
+      state.isTouchDevice = true;
+
+      const t = e.touches[0];
+      const coords = getCanvasCoords(t.clientX, t.clientY);
+      touchRef.current = {
+        active: true,
+        x: coords.x,
+        y: coords.y,
+        startX: coords.x,
+        startY: coords.y,
+      };
+
+      // Tap to start / restart
+      if (!state.gameStarted) {
+        state.gameStarted = true;
+        startWave(state);
+        forceRender((n) => n + 1);
+      } else if (state.gameOver) {
+        const wasTouchDevice = state.isTouchDevice;
+        stateRef.current = initGame();
+        stateRef.current.gameStarted = true;
+        stateRef.current.isTouchDevice = wasTouchDevice;
+        startWave(stateRef.current);
+        forceRender((n) => n + 1);
+      } else if (state.paused) {
+        state.paused = false;
+        forceRender((n) => n + 1);
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      e.preventDefault();
+      const t = e.touches[0];
+      const coords = getCanvasCoords(t.clientX, t.clientY);
+      touchRef.current.x = coords.x;
+      touchRef.current.y = coords.y;
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      e.preventDefault();
+      touchRef.current.active = false;
+    };
+
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
+
+    if (canvas) {
+      canvas.addEventListener("touchstart", handleTouchStart, {
+        passive: false,
+      });
+      canvas.addEventListener("touchmove", handleTouchMove, {
+        passive: false,
+      });
+      canvas.addEventListener("touchend", handleTouchEnd, {
+        passive: false,
+      });
+      canvas.addEventListener("touchcancel", handleTouchEnd, {
+        passive: false,
+      });
+    }
 
     return () => {
       cancelAnimationFrame(rafRef.current);
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
+      if (canvas) {
+        canvas.removeEventListener("touchstart", handleTouchStart);
+        canvas.removeEventListener("touchmove", handleTouchMove);
+        canvas.removeEventListener("touchend", handleTouchEnd);
+        canvas.removeEventListener("touchcancel", handleTouchEnd);
+      }
     };
-  }, [initGame, gameLoop, startWave]);
+  }, [initGame, gameLoop, startWave, getCanvasCoords]);
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-[#0a0a0a] select-none">
+    <div className="flex flex-col items-center justify-center min-h-screen bg-[#0a0a0a] select-none p-2 overflow-hidden">
       <canvas
         ref={canvasRef}
         width={CANVAS_W}
         height={CANVAS_H}
-        className="border-2 border-[#333] rounded-lg shadow-[0_0_40px_rgba(68,136,255,0.2)]"
-        style={{ imageRendering: "pixelated" }}
+        className="border-2 border-[#333] rounded-lg shadow-[0_0_40px_rgba(68,136,255,0.2)] max-w-full max-h-[85vh] touch-none"
+        style={{
+          imageRendering: "pixelated",
+          width: "min(100vw - 16px, 800px)",
+          height: "auto",
+          aspectRatio: "800 / 600",
+        }}
       />
-      <div className="mt-4 text-[#666] text-sm font-mono text-center">
-        <span className="text-[#888]">WASD/Arrows</span> Move &nbsp;|&nbsp;
-        <span className="text-[#888]">Space/W/Up</span> Shoot &nbsp;|&nbsp;
-        <span className="text-[#888]">P/Esc</span> Pause
+      <div className="mt-2 text-[#666] text-xs sm:text-sm font-mono text-center">
+        <span className="hidden sm:inline">
+          <span className="text-[#888]">WASD/Arrows</span> Move &nbsp;|&nbsp;
+          <span className="text-[#888]">Space/W/Up</span> Shoot &nbsp;|&nbsp;
+          <span className="text-[#888]">P/Esc</span> Pause
+        </span>
+        <span className="sm:hidden text-[#888]">
+          Touch &amp; drag to move &bull; Auto-fires while touching
+        </span>
       </div>
     </div>
   );
